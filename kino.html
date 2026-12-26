@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, shrink-to-fit=no">
+<title>Kino</title>
+<style>
+/* Safari 9 (iPad mini 1): feste Pixelmaße aus dem Skript, kein Grid, kein gap */
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}
+html,body{width:100%;height:100%;overflow:hidden;position:fixed;top:0;left:0;background:#1e2a57;color:#fff;font-family:"Arial Rounded MT Bold","Avenir Next",sans-serif;-webkit-user-select:none;user-select:none}
+#q{position:absolute;top:26px;height:76px;border:0;border-radius:38px;background:#fff;color:#2b2a3a;font:inherit;font-size:30px;padding:0 30px 0 78px;-webkit-appearance:none;-webkit-user-select:text;user-select:text;outline:none}
+#lens{position:absolute;top:44px;width:40px;height:40px;pointer-events:none}
+.rnd{position:absolute;top:26px;width:76px;height:76px;border-radius:38px;background:#fff;display:none}
+.rnd svg{display:block;width:44px;height:44px;margin:16px}
+.arrow{position:absolute;width:76px;height:76px;border-radius:38px;background:#ffd12e;display:none}
+.arrow svg{display:block;width:44px;height:44px;margin:16px}
+.on{opacity:.6}
+.tile{position:absolute;border-radius:14px;overflow:hidden;background:#31427f}
+.tile img{display:block;background:#131a3a}
+.tile .t{padding:7px 12px 0;font-size:20px;line-height:24px;height:55px;overflow:hidden}
+.tile .n{font-size:25px;line-height:64px;height:64px;text-align:center;white-space:nowrap;overflow:hidden;color:#2b2a3a}
+.tile .d{position:absolute;right:8px;background:rgba(0,0,0,.75);border-radius:8px;padding:1px 8px;font-size:16px;line-height:22px}
+#none{position:absolute;left:0;right:0;text-align:center;font-size:30px;display:none}
+#player{display:none;position:absolute;top:0;left:0;right:0;bottom:0;background:#000}
+#ptitle{position:absolute;top:26px;height:76px;font-size:26px;line-height:38px;overflow:hidden}
+#holder iframe{display:block;border:0;background:#000}
+/* durchsichtige Sperren über den YouTube-Links oben und unten im Player */
+.guard{position:absolute;left:0;right:0}
+</style>
+</head>
+<body>
+<input id="q" type="search" placeholder="Suchen" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Videos suchen">
+<svg id="lens" viewBox="0 0 40 40"><circle cx="16" cy="16" r="11" fill="none" stroke="#2b2a3a" stroke-width="5"/><path d="M25 25 L36 36" stroke="#2b2a3a" stroke-width="6" stroke-linecap="round"/></svg>
+<div id="homeB" class="rnd" role="button" aria-label="Alle Kanäle"><svg viewBox="0 0 44 44"><rect x="2" y="2" width="17" height="17" rx="4" fill="#e5432f"/><rect x="25" y="2" width="17" height="17" rx="4" fill="#ffd12e"/><rect x="2" y="25" width="17" height="17" rx="4" fill="#57ae3c"/><rect x="25" y="25" width="17" height="17" rx="4" fill="#3f8fe0"/></svg></div>
+<div id="grid"></div>
+<div id="none">Nichts gefunden</div>
+<div id="prev" class="arrow" role="button" aria-label="Zurückblättern"><svg viewBox="0 0 44 44"><path d="M30 4 L10 22 L30 40" fill="none" stroke="#2b2a3a" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+<div id="next" class="arrow" role="button" aria-label="Weiterblättern"><svg viewBox="0 0 44 44"><path d="M14 4 L34 22 L14 40" fill="none" stroke="#2b2a3a" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+<div id="player">
+  <div id="ptitle"></div>
+  <div id="closeB" class="rnd" role="button" aria-label="Zurück zur Liste" style="display:block"><svg viewBox="0 0 44 44"><rect x="2" y="2" width="17" height="17" rx="4" fill="#e5432f"/><rect x="25" y="2" width="17" height="17" rx="4" fill="#ffd12e"/><rect x="2" y="25" width="17" height="17" rx="4" fill="#57ae3c"/><rect x="25" y="25" width="17" height="17" rx="4" fill="#3f8fe0"/></svg></div>
+  <div id="holder"></div>
+</div>
+<script src="kino-daten.js"></script>
+<script>
+/* ES5, für Safari 9. Zeigt nur Videos aus kino-daten.js (geprüfte Kanäle). */
+(function(){
+'use strict';
+var D=(window.KINO&&KINO.kanaele)||[];
+var $=function(id){return document.getElementById(id);};
+var COL=['#ffd12e','#f58a1f','#8ed16b','#7cc6e8','#ec9fc4','#c8b6e2'];
+var grid=$('grid'),q=$('q'),lens=$('lens'),homeB=$('homeB'),prevB=$('prev'),nextB=$('next'),none=$('none');
+var player=$('player'),ptitle=$('ptitle'),closeB=$('closeB'),holder=$('holder');
+var view={ch:-1,page:0,query:''},W=0,H=0,lastTouch=0,frame=null,listenT=0,typeT=0;
+var TOP=122,SIDE=96,GAP=18,PER=6;
+
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');}
+/* Auslösen erst beim Loslassen auf demselben Element; Maus nur zum Testen am Mac */
+function press(e,fn){
+  e.addEventListener('touchstart',function(ev){ev.preventDefault();lastTouch=Date.now();e.classList.add('on');});
+  e.addEventListener('touchcancel',function(){e.classList.remove('on');});
+  e.addEventListener('touchend',function(ev){ev.preventDefault();e.classList.remove('on');
+    var t=ev.changedTouches[0],r=e.getBoundingClientRect();
+    if(t.clientX>=r.left&&t.clientX<=r.right&&t.clientY>=r.top&&t.clientY<=r.bottom)fn();});
+  e.addEventListener('click',function(){if(Date.now()-lastTouch>800)fn();});
+}
+document.addEventListener('touchmove',function(e){e.preventDefault();},false);
+
+/* Was gerade zu sehen ist: Kanäle, die Videos eines Kanals oder Suchtreffer */
+function items(){
+  var out=[],i,j,k,c,v,words,text,hit;
+  if(view.query){
+    words=view.query.toLowerCase().split(/\s+/);
+    for(i=0;i<D.length;i++){c=D[i];
+      for(j=0;j<c.v.length;j++){v=c.v[j];text=(v[1]+' '+c.n).toLowerCase();hit=true;
+        for(k=0;k<words.length;k++)if(words[k]&&text.indexOf(words[k])<0){hit=false;break;}
+        if(hit)out.push({v:v,c:i});}}
+  }else if(view.ch>=0){
+    c=D[view.ch];for(j=0;j<c.v.length;j++)out.push({v:c.v[j],c:view.ch});
+  }else for(i=0;i<D.length;i++)out.push({c:i});
+  return out;
+}
+function mins(s){return Math.max(1,Math.round(s/60))+' Min';}
+
+function render(){
+  W=window.innerWidth;H=window.innerHeight;
+  var list=items(),pages=Math.max(1,Math.ceil(list.length/PER));
+  if(view.page>=pages)view.page=pages-1;
+  var showHome=view.ch>=0||!!view.query;
+  q.style.left='110px';q.style.width=(W-110-(showHome?104:20))+'px';lens.style.left='134px';
+  homeB.style.display=showHome?'block':'none';homeB.style.left=(W-90)+'px';
+  var land=W>H,cols=land?3:2,rows=land?2:3;
+  var areaW=W-2*SIDE,areaH=H-TOP-16,foot=view.ch<0&&!view.query?64:62;
+  var tw=Math.floor((areaW-(cols-1)*GAP)/cols),rowH=Math.floor((areaH-(rows-1)*GAP)/rows);
+  if(Math.round(tw*9/16)+foot>rowH)tw=Math.floor((rowH-foot)*16/9);
+  var th=Math.round(tw*9/16),tileH=th+foot;
+  var x0=SIDE+Math.round((areaW-(cols*tw+(cols-1)*GAP))/2),y0=TOP+Math.round((areaH-(rows*tileH+(rows-1)*GAP))/2);
+  grid.innerHTML='';
+  list.slice(view.page*PER,view.page*PER+PER).forEach(function(it,i){
+    var e=document.createElement('div'),c=D[it.c],v=it.v||c.v[0];
+    e.className='tile';e.setAttribute('role','button');
+    e.style.cssText='left:'+(x0+(i%cols)*(tw+GAP))+'px;top:'+(y0+Math.floor(i/cols)*(tileH+GAP))+'px;width:'+tw+'px;height:'+tileH+'px';
+    var img='<img width="'+tw+'" height="'+th+'" alt="" src="https://i.ytimg.com/vi/'+v[0]+'/mqdefault.jpg">';
+    if(it.v){
+      e.setAttribute('aria-label',v[1]);
+      e.innerHTML=img+'<div class="d" style="top:'+(th-30)+'px">'+mins(v[2])+'</div><div class="t">'+esc(v[1])+'</div>';
+      press(e,function(){play(v);});
+    }else{
+      e.setAttribute('aria-label',c.n);
+      e.innerHTML=img+'<div class="n" style="background:'+COL[it.c%COL.length]+'">'+esc(c.n)+'</div>';
+      press(e,function(){view.ch=it.c;view.page=0;render();});
+    }
+    grid.appendChild(e);
+  });
+  none.style.display=list.length?'none':'block';none.style.top=Math.round(H/2-20)+'px';
+  var ay=TOP+Math.round(areaH/2)-38;
+  prevB.style.cssText='left:10px;top:'+ay+'px;display:'+(view.page>0?'block':'none');
+  nextB.style.cssText='left:'+(W-86)+'px;top:'+ay+'px;display:'+(view.page<pages-1?'block':'none');
+  if(frame)sizePlayer();
+}
+
+/* ---------- Player ---------- */
+function sizePlayer(){
+  var w=Math.min(W-40,Math.floor((H-TOP-20)*16/9)),h=Math.round(w*9/16);
+  holder.style.cssText='position:absolute;left:'+Math.round((W-w)/2)+'px;top:'+(TOP+Math.round((H-TOP-20-h)/2))+'px;width:'+w+'px;height:'+h+'px';
+  ptitle.style.left='110px';ptitle.style.width=(W-110-104)+'px';closeB.style.left=(W-90)+'px';
+  if(frame){frame.width=w;frame.height=h;frame.style.width=w+'px';frame.style.height=h+'px';}
+  var g=holder.querySelectorAll('.guard');
+  if(g.length){g[0].style.cssText='top:0;height:'+Math.round(h*0.24)+'px';g[1].style.cssText='bottom:0;height:'+Math.round(h*0.22)+'px';}
+}
+function play(v){
+  q.blur();stop();
+  ptitle.innerHTML=esc(v[1]);player.style.display='block';
+  /* Der Player kommt von YouTube selbst; origin und Referrer dieser Seite braucht er, sonst meldet er Fehler 153 */
+  holder.innerHTML='<iframe scrolling="no" allowfullscreen src="https://www.youtube-nocookie.com/embed/'+v[0]+'?playsinline=1&amp;rel=0&amp;fs=0&amp;iv_load_policy=3&amp;modestbranding=1&amp;enablejsapi=1&amp;origin='+encodeURIComponent(location.protocol+'//'+location.host)+'"></iframe><div class="guard"></div><div class="guard"></div>';
+  frame=holder.firstChild;sizePlayer();
+  /* beim Player anmelden, damit er das Ende des Videos meldet */
+  var n=0;listenT=setInterval(function(){if(++n>40||!frame){clearInterval(listenT);return;}
+    try{frame.contentWindow.postMessage('{"event":"listening","id":"kino","channel":"widget"}','*');}catch(e){}},500);
+}
+function stop(){clearInterval(listenT);holder.innerHTML='';frame=null;player.style.display='none';}
+window.addEventListener('message',function(ev){
+  if(!frame||ev.source!==frame.contentWindow)return;
+  var d;try{d=JSON.parse(ev.data);}catch(e){return;}
+  var s=d.event==='onStateChange'?d.info:(d.event==='infoDelivery'&&d.info?d.info.playerState:undefined);
+  if(s===0)stop();   /* Video zu Ende: zurück zur Liste, statt YouTubes Vorschläge zu zeigen */
+});
+
+press(closeB,stop);
+press(homeB,function(){q.value='';q.blur();view.query='';view.ch=-1;view.page=0;render();});
+press(prevB,function(){view.page--;render();});
+press(nextB,function(){view.page++;render();});
+function typed(){clearTimeout(typeT);typeT=setTimeout(function(){var s=q.value.replace(/^\s+|\s+$/g,'');if(s!==view.query){view.query=s;view.page=0;render();}},250);}
+q.addEventListener('input',typed);q.addEventListener('keyup',typed);
+q.addEventListener('keydown',function(e){if(e.keyCode===13)q.blur();});
+window.addEventListener('resize',render);
+window.addEventListener('orientationchange',function(){setTimeout(render,350);});
+render();
+})();
+</script>
+</body>
+</html>
