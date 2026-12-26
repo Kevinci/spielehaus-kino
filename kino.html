@@ -143,7 +143,7 @@ function play(v){
   q.blur();stop();playing=true;
   ptitle.innerHTML=esc(v[1]);player.style.display='block';
   /* Der Player kommt von YouTube selbst; origin und Referrer dieser Seite braucht er, sonst meldet er Fehler 153 */
-  holder.innerHTML='<iframe scrolling="no" allowfullscreen src="https://www.youtube-nocookie.com/embed/'+v[0]+'?playsinline=1&amp;rel=0&amp;fs=0&amp;iv_load_policy=3&amp;modestbranding=1&amp;enablejsapi=1&amp;origin='+encodeURIComponent(location.protocol+'//'+location.host)+'"></iframe><div class="guard"></div><div class="guard"></div>';
+  holder.innerHTML='<iframe scrolling="no" allowfullscreen src="https://www.youtube-nocookie.com/embed/'+v[0]+'?playsinline=1&amp;rel=0&amp;fs=0&amp;iv_load_policy=3&amp;modestbranding=1&amp;cc_load_policy=0&amp;enablejsapi=1&amp;origin='+encodeURIComponent(location.protocol+'//'+location.host)+'"></iframe><div class="guard"></div><div class="guard"></div>';
   frame=holder.firstChild;sizePlayer();
   /* beim Player anmelden, damit er das Ende des Videos meldet */
   var n=0;listenT=setInterval(function(){if(++n>40||!frame){clearInterval(listenT);return;}
@@ -151,13 +151,15 @@ function play(v){
 }
 function stop(){clearInterval(listenT);holder.innerHTML='';frame=null;player.style.display='none';}
 /* Befehl an YouTubes Player schicken (Abspielen, Anhalten) */
-function command(func){if(!frame)return;try{frame.contentWindow.postMessage(JSON.stringify({event:'command',func:func,args:[]}),'*');}catch(e){}}
+function command(func,args){if(!frame)return;try{frame.contentWindow.postMessage(JSON.stringify({event:'command',func:func,args:args||[]}),'*');}catch(e){}}
+/* Untertitel aus: YouTube schaltet sie sonst je nach Video von selbst ein */
+function noSubtitles(){command('unloadModule',['captions']);command('unloadModule',['cc']);}
 window.addEventListener('message',function(ev){
   if(!frame||ev.source!==frame.contentWindow)return;
   var d;try{d=JSON.parse(ev.data);}catch(e){return;}
   var s=d.event==='onStateChange'?d.info:(d.event==='infoDelivery'&&d.info?d.info.playerState:undefined);
   if(s===0){stop();return;}   /* Video zu Ende: zurück zur Liste, statt YouTubes Vorschläge zu zeigen */
-  if(s===1||s===3){playing=true;playB.innerHTML=ICON.pause;}
+  if(s===1||s===3){playing=true;playB.innerHTML=ICON.pause;noSubtitles();}
   else if(s===2){playing=false;playB.innerHTML=ICON.play;}
 });
 
