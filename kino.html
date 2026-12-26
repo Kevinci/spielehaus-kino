@@ -39,6 +39,8 @@ html,body{width:100%;height:100%;overflow:hidden;position:fixed;top:0;left:0;bac
 <div id="player">
   <div id="ptitle"></div>
   <div id="closeB" class="rnd" role="button" aria-label="Zurück zur Liste" style="display:block"><svg viewBox="0 0 44 44"><rect x="2" y="2" width="17" height="17" rx="4" fill="#e5432f"/><rect x="25" y="2" width="17" height="17" rx="4" fill="#ffd12e"/><rect x="2" y="25" width="17" height="17" rx="4" fill="#57ae3c"/><rect x="25" y="25" width="17" height="17" rx="4" fill="#3f8fe0"/></svg></div>
+  <div id="playB" class="rnd" role="button" aria-label="Pause oder Weiter" style="display:block"></div>
+  <div id="fullB" class="rnd" role="button" aria-label="Großes Bild" style="display:block"></div>
   <div id="holder"></div>
 </div>
 <script src="kino-daten.js"></script>
@@ -50,7 +52,12 @@ var D=(window.KINO&&KINO.kanaele)||[];
 var $=function(id){return document.getElementById(id);};
 var COL=['#ffd12e','#f58a1f','#8ed16b','#7cc6e8','#ec9fc4','#c8b6e2'];
 var grid=$('grid'),q=$('q'),lens=$('lens'),homeB=$('homeB'),prevB=$('prev'),nextB=$('next'),none=$('none');
-var player=$('player'),ptitle=$('ptitle'),closeB=$('closeB'),holder=$('holder');
+var player=$('player'),ptitle=$('ptitle'),closeB=$('closeB'),holder=$('holder'),playB=$('playB'),fullB=$('fullB');
+var playing=true,big=false;
+var ICON={pause:'<svg viewBox="0 0 44 44"><rect x="7" y="4" width="11" height="36" rx="3" fill="#2b2a3a"/><rect x="26" y="4" width="11" height="36" rx="3" fill="#2b2a3a"/></svg>',
+  play:'<svg viewBox="0 0 44 44"><path d="M10 4 L40 22 L10 40 Z" fill="#e5432f"/></svg>',
+  grow:'<svg viewBox="0 0 44 44"><path d="M4 16 V4 H16 M28 4 H40 V16 M40 28 V40 H28 M16 40 H4 V28" fill="none" stroke="#2b2a3a" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  shrink:'<svg viewBox="0 0 44 44"><path d="M4 16 H16 V4 M28 4 V16 H40 M40 28 H28 V40 M16 40 V28 H4" fill="none" stroke="#2b2a3a" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>'};
 var view={ch:-1,page:0,query:''},W=0,H=0,lastTouch=0,frame=null,listenT=0,typeT=0;
 var TOP=122,SIDE=96,GAP=18,PER=6;
 
@@ -68,13 +75,13 @@ document.addEventListener('touchmove',function(e){e.preventDefault();},false);
 
 /* Was gerade zu sehen ist: Kanäle, die Videos eines Kanals oder Suchtreffer */
 function items(){
-  var out=[],i,j,k,c,v,words,text,hit;
+  var out=[],seen={},i,j,k,c,v,words,text,hit;
   if(view.query){
     words=view.query.toLowerCase().split(/\s+/);
     for(i=0;i<D.length;i++){c=D[i];
       for(j=0;j<c.v.length;j++){v=c.v[j];text=(v[1]+' '+c.n).toLowerCase();hit=true;
         for(k=0;k<words.length;k++)if(words[k]&&text.indexOf(words[k])<0){hit=false;break;}
-        if(hit)out.push({v:v,c:i});}}
+        if(hit&&!seen[v[0]]){seen[v[0]]=1;out.push({v:v,c:i});}}}
   }else if(view.ch>=0){
     c=D[view.ch];for(j=0;j<c.v.length;j++)out.push({v:c.v[j],c:view.ch});
   }else for(i=0;i<D.length;i++)out.push({c:i});
@@ -121,15 +128,19 @@ function render(){
 
 /* ---------- Player ---------- */
 function sizePlayer(){
-  var w=Math.min(W-40,Math.floor((H-TOP-20)*16/9)),h=Math.round(w*9/16);
-  holder.style.cssText='position:absolute;left:'+Math.round((W-w)/2)+'px;top:'+(TOP+Math.round((H-TOP-20-h)/2))+'px;width:'+w+'px;height:'+h+'px';
-  ptitle.style.left='110px';ptitle.style.width=(W-110-104)+'px';closeB.style.left=(W-90)+'px';
+  /* groß: volle Breite ohne Titel; sonst mit Rand unter der Kopfzeile */
+  var w=big?Math.min(W,Math.floor(H*16/9)):Math.min(W-40,Math.floor((H-TOP-20)*16/9)),h=Math.round(w*9/16);
+  var y=big?Math.round((H-h)/2):TOP+Math.round((H-TOP-20-h)/2);
+  holder.style.cssText='position:absolute;left:'+Math.round((W-w)/2)+'px;top:'+y+'px;width:'+w+'px;height:'+h+'px';
+  playB.style.left='110px';ptitle.style.left='204px';ptitle.style.width=Math.max(0,W-204-198)+'px';ptitle.style.display=big?'none':'block';
+  fullB.style.left=(W-180)+'px';closeB.style.left=(W-90)+'px';
+  playB.innerHTML=playing?ICON.pause:ICON.play;fullB.innerHTML=big?ICON.shrink:ICON.grow;
   if(frame){frame.width=w;frame.height=h;frame.style.width=w+'px';frame.style.height=h+'px';}
   var g=holder.querySelectorAll('.guard');
   if(g.length){g[0].style.cssText='top:0;height:'+Math.round(h*0.24)+'px';g[1].style.cssText='bottom:0;height:'+Math.round(h*0.22)+'px';}
 }
 function play(v){
-  q.blur();stop();
+  q.blur();stop();playing=true;
   ptitle.innerHTML=esc(v[1]);player.style.display='block';
   /* Der Player kommt von YouTube selbst; origin und Referrer dieser Seite braucht er, sonst meldet er Fehler 153 */
   holder.innerHTML='<iframe scrolling="no" allowfullscreen src="https://www.youtube-nocookie.com/embed/'+v[0]+'?playsinline=1&amp;rel=0&amp;fs=0&amp;iv_load_policy=3&amp;modestbranding=1&amp;enablejsapi=1&amp;origin='+encodeURIComponent(location.protocol+'//'+location.host)+'"></iframe><div class="guard"></div><div class="guard"></div>';
@@ -139,14 +150,20 @@ function play(v){
     try{frame.contentWindow.postMessage('{"event":"listening","id":"kino","channel":"widget"}','*');}catch(e){}},500);
 }
 function stop(){clearInterval(listenT);holder.innerHTML='';frame=null;player.style.display='none';}
+/* Befehl an YouTubes Player schicken (Abspielen, Anhalten) */
+function command(func){if(!frame)return;try{frame.contentWindow.postMessage(JSON.stringify({event:'command',func:func,args:[]}),'*');}catch(e){}}
 window.addEventListener('message',function(ev){
   if(!frame||ev.source!==frame.contentWindow)return;
   var d;try{d=JSON.parse(ev.data);}catch(e){return;}
   var s=d.event==='onStateChange'?d.info:(d.event==='infoDelivery'&&d.info?d.info.playerState:undefined);
-  if(s===0)stop();   /* Video zu Ende: zurück zur Liste, statt YouTubes Vorschläge zu zeigen */
+  if(s===0){stop();return;}   /* Video zu Ende: zurück zur Liste, statt YouTubes Vorschläge zu zeigen */
+  if(s===1||s===3){playing=true;playB.innerHTML=ICON.pause;}
+  else if(s===2){playing=false;playB.innerHTML=ICON.play;}
 });
 
 press(closeB,stop);
+press(playB,function(){command(playing?'pauseVideo':'playVideo');playing=!playing;playB.innerHTML=playing?ICON.pause:ICON.play;});
+press(fullB,function(){big=!big;sizePlayer();});
 press(homeB,function(){q.value='';q.blur();view.query='';view.ch=-1;view.page=0;render();});
 press(prevB,function(){view.page--;render();});
 press(nextB,function(){view.page++;render();});
